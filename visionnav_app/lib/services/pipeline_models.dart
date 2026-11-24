@@ -13,6 +13,8 @@ class TrackedDetection {
     this.routeConfidence,
     this.routeIsStable = false,
     this.routeTtsMessage,
+    this.fleetScore = 0,
+    this.fleetMatch = false,
   });
 
   final int trackId;
@@ -28,6 +30,10 @@ class TrackedDetection {
   final double? routeConfidence;
   final bool routeIsStable;
   final String? routeTtsMessage;
+
+  /// 0..1 match to CDA green/mint or blue feeder liveries from the server.
+  final double fleetScore;
+  final bool fleetMatch;
 
   factory TrackedDetection.fromJson(Map<String, dynamic> json) {
     final bbox = (json['bbox_xyxy'] as List<dynamic>? ?? const [])
@@ -49,6 +55,10 @@ class TrackedDetection {
           ? json['route_is_stable'] as bool
           : false,
       routeTtsMessage: _jsonString(json['route_tts_message']),
+      fleetScore: _jsonDouble(json['fleet_score']) ?? 0,
+      fleetMatch: json['fleet_match'] is bool
+          ? json['fleet_match'] as bool
+          : false,
     );
   }
 }

@@ -14,12 +14,12 @@ void main() {
   for (final scenario in [
     (
       distanceM: 1999,
-      phrase: 'within the 2 kilometre guideline',
+      farPhrase: null as String?,
       distancePhrase: '2.0 kilometres',
     ),
     (
       distanceM: 2500,
-      phrase: 'beyond the 2 kilometre guideline',
+      farPhrase: 'More than 2 kilometres',
       distancePhrase: '2.5 kilometres',
     ),
   ]) {
@@ -35,30 +35,21 @@ void main() {
           onResult: (value) => result = value,
         );
 
-        expect(
-          find.textContaining(scenario.phrase),
-          findsOneWidget,
-          reason: tester
-              .widgetList<Text>(find.byType(Text))
-              .map((text) => text.data)
-              .join(' | '),
-        );
-        expect(
-          find.textContaining(scenario.distancePhrase),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining('Live bus GPS arrivals are unavailable'),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining('CDA schedule estimate, not a live bus arrival'),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining('wait on the left-hand kerb'),
-          findsOneWidget,
-        );
+        final spoken = tester
+            .widgetList<Text>(find.byType(Text))
+            .map((text) => text.data)
+            .join(' | ');
+        expect(find.textContaining('Take FR-07 toward'), findsOneWidget, reason: spoken);
+        expect(find.textContaining('Board at G-10 Markaz'), findsOneWidget);
+        expect(find.textContaining('Get off at'), findsOneWidget);
+        expect(find.textContaining(scenario.distancePhrase), findsOneWidget);
+        expect(find.textContaining('Next bus'), findsOneWidget);
+        expect(find.textContaining('Say yes for walking directions'), findsOneWidget);
+        expect(find.textContaining('Live bus GPS arrivals are unavailable'), findsNothing);
+        expect(find.textContaining('wait on the left-hand kerb'), findsNothing);
+        if (scenario.farPhrase != null) {
+          expect(find.textContaining(scenario.farPhrase!), findsOneWidget);
+        }
         await tester.drag(find.byType(ListView), const Offset(0, -900));
         await tester.pumpAndSettle();
         expect(find.text('Yes, walk to mapped stop'), findsOneWidget);
@@ -78,12 +69,16 @@ void main() {
     tester,
   ) async {
     TripWalk? result;
+    var closed = false;
     await _openPlanner(
       tester,
       origin: origin,
       now: now,
       boardingDistanceM: 900,
-      onResult: (value) => result = value,
+      onResult: (value) {
+        result = value;
+        closed = true;
+      },
     );
 
     await tester.drag(find.byType(ListView), const Offset(0, -900));
@@ -92,8 +87,29 @@ void main() {
     await tester.runAsync(() => VoiceCommands.shared.dispatch('no'));
     await tester.pumpAndSettle();
 
+    // Spoken no closes the planner without starting walking navigation.
     expect(result, isNull);
-    expect(find.textContaining('Trip cancelled'), findsOneWidget);
+    expect(closed, isTrue);
+    expect(find.text('Yes, walk to mapped stop'), findsNothing);
+  });
+
+  testWidgets('spoken yes walk to mapped stop starts guidance', (tester) async {
+    TripWalk? result;
+    await _openPlanner(
+      tester,
+      origin: origin,
+      now: now,
+      boardingDistanceM: 900,
+      onResult: (value) => result = value,
+    );
+
+    await tester.runAsync(
+      () => VoiceCommands.shared.dispatch('yes walk to mapped stop'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(result?.destination.name, 'G-10 Markaz');
+    expect(result?.busPlan?.route, 'FR-07');
   });
 
   testWidgets(
@@ -108,17 +124,10 @@ void main() {
         onResult: (_) {},
       );
 
-      expect(find.textContaining('straight-line estimate'), findsOneWidget);
-      expect(
-        find.textContaining('walking-route verification was unavailable'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('closest mapped boarding stop'), findsOneWidget);
-      expect(
-        find.textContaining('estimated boarding kerb at G-10 Markaz, not to'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('walking route to the boarding stop is'), findsNothing);
+      expect(find.textContaining('About '), findsOneWidget);
+      expect(find.textContaining('Board at G-10 Markaz'), findsOneWidget);
+      expect(find.textContaining('Say yes for walking directions'), findsOneWidget);
+      expect(find.textContaining('Walk '), findsNothing);
     },
   );
 
@@ -141,10 +150,8 @@ void main() {
       expect(find.textContaining('G-10 Markaz'), findsWidgets);
       expect(find.textContaining('Shaheen Chowk'), findsNothing);
       expect(find.textContaining('FR-07'), findsWidgets);
-      expect(
-        find.textContaining('Navigation will guide you to the estimated boarding kerb'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Board at G-10 Markaz'), findsOneWidget);
+      expect(find.textContaining('Say yes for walking directions'), findsOneWidget);
       await tester.drag(find.byType(ListView), const Offset(0, -900));
       await tester.pumpAndSettle();
       await tester.runAsync(() => VoiceCommands.shared.dispatch('yes'));
@@ -155,6 +162,29 @@ void main() {
       expect(result?.busPlan?.exit.key, 'pims');
     },
   );
+
+  testWidgets('explains when published service has ended for the day', (
+    tester,
+  ) async {
+    await _openPlanner(
+      tester,
+      origin: origin,
+      now: DateTime.utc(2026, 11, 19, 18, 57), // 23:57 PKT
+      boardingDistanceM: 200,
+      spokenDestination: 'PIMS',
+      onResult: (_) {},
+    );
+
+    expect(
+      find.textContaining('has ended for today'),
+      findsOneWidget,
+      reason: tester
+          .widgetList<Text>(find.byType(Text))
+          .map((text) => text.data)
+          .join(' | '),
+    );
+    expect(find.textContaining('6 AM to 10 PM'), findsOneWidget);
+  });
 
   testWidgets('offers terminals-only guidance for Quaid Azam University', (
     tester,
@@ -170,10 +200,7 @@ void main() {
     );
 
     expect(find.textContaining('FR-04A'), findsWidgets);
-    expect(
-      find.textContaining('Only the published start and end terminals'),
-      findsWidgets,
-    );
+    expect(find.textContaining('Terminals only'), findsWidgets);
     await tester.runAsync(() => VoiceCommands.shared.dispatch('yes'));
     await tester.pumpAndSettle();
 

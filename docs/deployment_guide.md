@@ -89,7 +89,7 @@ A clean git checkout is enough. The image **does not COPY** gitignored host file
 
 During `docker build`, `tools/prepare_weights.py` fetches only the models this service loads:
 - **YOLOv8n**: Ultralytics `yolov8n.pt` (~6.5 MB)
-- **Depth Anything V2 Metric Indoor Small** (default, same as `pipeline/config.py`): Hugging Face id `depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf`
+- **Depth Anything V2 Metric Outdoor Small** (default, same as `pipeline/config.py`): Hugging Face id `depth-anything/Depth-Anything-V2-Metric-Outdoor-Small-hf`
 - **EasyOCR**: English CRAFT detector + Latin recognizer
 
 Baked copies live in `/opt/visionnav-weights` inside the image.

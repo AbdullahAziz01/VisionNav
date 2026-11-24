@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
 # Detection / tracking
 YOLO_MODEL = "yolov8n.pt"
-DETECTION_CONF = 0.25
+# Night rear bus boards often score ~0.17–0.22 with yolov8n; default 0.20.
+# Override with env DETECTION_CONF=0.15 for harder eval clips.
+DETECTION_CONF = float(os.environ.get("DETECTION_CONF", "0.20"))
 TRACKER_BACKEND = "bytetrack"  # swap to "deepsort" when implemented
 TARGET_CLASSES = {"bus", "person", "car", "truck"}
 
@@ -23,12 +26,20 @@ MONO_DEPTH_BACKEND = "depth_anything_v2"
 # Pick the one matching where you are TESTING right now:
 #   "indoor"  -> rooms, corridors, home testing (max ~20 m)
 #   "outdoor" -> streets, bus stands, open air (max ~80 m)
-DEPTH_ANYTHING_ENVIRONMENT = "indoor"
+# Override with env DEPTH_ANYTHING_ENVIRONMENT=indoor|outdoor
 _DEPTH_ANYTHING_MODELS = {
     "indoor": "depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf",
     "outdoor": "depth-anything/Depth-Anything-V2-Metric-Outdoor-Small-hf",
 }
-DEPTH_ANYTHING_MODEL = _DEPTH_ANYTHING_MODELS[DEPTH_ANYTHING_ENVIRONMENT]
+DEPTH_ANYTHING_ENVIRONMENT = (
+    os.environ.get("DEPTH_ANYTHING_ENVIRONMENT", "indoor").strip().lower()
+)
+if DEPTH_ANYTHING_ENVIRONMENT not in _DEPTH_ANYTHING_MODELS:
+    DEPTH_ANYTHING_ENVIRONMENT = "indoor"
+DEPTH_ANYTHING_MODEL = os.environ.get(
+    "DEPTH_ANYTHING_MODEL",
+    _DEPTH_ANYTHING_MODELS[DEPTH_ANYTHING_ENVIRONMENT],
+).strip() or _DEPTH_ANYTHING_MODELS[DEPTH_ANYTHING_ENVIRONMENT]
 # Network input size (multiple of 14). Measured on this laptop CPU (640x480 frame):
 #   518 -> 2.4 s/frame (model default) | 392 -> 0.84 s | 322 -> 0.51 s | 266 -> 0.32 s
 # Depth values stayed within ~5% across sizes; 322 is the speed/accuracy sweet spot.

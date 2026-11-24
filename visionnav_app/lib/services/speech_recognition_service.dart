@@ -57,13 +57,11 @@ class SpeechToTextService implements SpeechRecognitionService {
     }
     final ok = await _engine.initialize(
       onError: (error) {
-        debugPrint('Speech error: ${error.errorMsg}');
-        if (!const {
-          'error_no_match',
-          'error_speech_timeout',
-        }.contains(error.errorMsg)) {
-          _failures.add(error.errorMsg);
-        }
+        final msg = error.errorMsg;
+        debugPrint('Speech error: $msg');
+        // Always finish the listen session so callers can reopen the mic.
+        // Do not treat platform STT errors as fatal — VoiceCommands retries.
+        _failures.add(msg);
         _finishListen();
       },
       onStatus: (status) {
@@ -100,11 +98,13 @@ class SpeechToTextService implements SpeechRecognitionService {
           _emitFinal(words);
         }
       },
+      // Keep the mic open long enough for short yes/no after a spoken trip offer.
+      // pauseFor = silence after speech; listenFor = full session budget.
       listenOptions: SpeechListenOptions(
-        listenFor: const Duration(seconds: 10),
-        pauseFor: const Duration(seconds: 3),
+        listenFor: const Duration(seconds: 15),
+        pauseFor: const Duration(seconds: 12),
         partialResults: true,
-        cancelOnError: true,
+        cancelOnError: false,
         listenMode: ListenMode.confirmation,
         localeId: 'en_US',
       ),

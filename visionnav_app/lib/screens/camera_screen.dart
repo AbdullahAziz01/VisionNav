@@ -5,6 +5,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:visionnav_app/services/announcement_manager.dart';
+import 'package:visionnav_app/services/backend_auto_connect.dart';
 import 'package:visionnav_app/services/bus_trip.dart';
 import 'package:visionnav_app/services/capped_backoff.dart';
 import 'package:visionnav_app/services/camera_service.dart';
@@ -131,6 +132,7 @@ class _CameraScreenState extends State<CameraScreen>
       canSpeak: canSpeak,
       busTrip: widget.busTrip,
       nearbyOnly: _walking,
+      frameWidthPx: result.frameWidthPx,
     );
     final trip = widget.busTrip;
     if (phrase != null) {
@@ -444,13 +446,28 @@ class _CameraScreenState extends State<CameraScreen>
     final delay = _reconnectBackoff.nextDelay();
     setState(() {
       _apiStatus =
-          'Network unavailable ($error). Retrying in ${delay.inSeconds}s.';
+          'Network unavailable ($error). Searching Wi-Fi / retrying in ${delay.inSeconds}s.';
     });
     _reconnectTimer = Timer(delay, () {
       _reconnectTimer = null;
-      if (_isCurrentSession(session)) {
-        unawaited(_startAndTrackPipeline(session));
-      }
+      if (!_isCurrentSession(session)) return;
+      unawaited(() async {
+        // Auto-pick up a new laptop IP after Wi-Fi changes (e.g. university LAN).
+        try {
+          final found = await BackendAutoConnect.ensureLanBackend(
+            onProgress: (status) {
+              if (!_isCurrentSession(session) || !mounted) return;
+              setState(() => _apiStatus = status);
+            },
+          );
+          if (found != null && mounted && _isCurrentSession(session)) {
+            setState(() => _apiStatus = 'Found backend at $found');
+          }
+        } catch (_) {}
+        if (_isCurrentSession(session)) {
+          await _startAndTrackPipeline(session);
+        }
+      }());
     });
   }
 

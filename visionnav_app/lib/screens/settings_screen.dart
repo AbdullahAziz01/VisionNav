@@ -1,5 +1,7 @@
 import 'package:visionnav_app/services/voice_commands.dart';
 import 'package:flutter/material.dart';
+import 'package:visionnav_app/core/theme.dart';
+import 'package:visionnav_app/services/backend_auto_connect.dart';
 import 'package:visionnav_app/services/backend_config.dart';
 import 'package:visionnav_app/services/navigation/navigation_config.dart';
 import 'package:visionnav_app/services/visionnav_api.dart';
@@ -74,6 +76,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await _saveSettings();
     } else if (c == 'test connection' || c == 'test server connection') {
       if (!_testingConnection) await _testConnection();
+    } else if (c == 'find backend' ||
+        c == 'find server' ||
+        c == 'discover backend' ||
+        c == 'auto find backend') {
+      if (!_findingBackend) await _findBackendOnWifi();
     } else if (c == 'new session' || c == 'new session id') {
       _generateNewSession();
       await _voice.say('New session ID generated.');
@@ -104,7 +111,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await _voice.say('$c selected. Save settings to apply the address.');
     } else if (c == 'screen commands') {
       await _voice.say(
-        'Say save settings, test connection, edit backend URL, edit API key, edit routing key, show API key, hide API key, development mode, production mode, new session, or force takeover.',
+        'Say save settings, test connection, find backend, edit backend URL, edit API key, edit routing key, show API key, hide API key, development mode, production mode, new session, or force takeover.',
       );
     } else {
       return false;
@@ -114,6 +121,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   bool _obscureApiKey = true;
   bool _testingConnection = false;
+  bool _findingBackend = false;
   String? _testResult;
   bool _testSuccess = false;
 
@@ -161,7 +169,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ? 'Settings saved on this device.'
             : 'Settings applied for this session.';
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(message), backgroundColor: Colors.teal),
+          SnackBar(content: Text(message)),
         );
         await _voice.say(message);
       }
@@ -173,7 +181,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(message),
-            backgroundColor: Colors.redAccent,
+            backgroundColor: AppTheme.danger,
           ),
         );
         await _voice.say(message);
@@ -203,7 +211,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _testResult =
             'Connected in ${info['latency_ms']} ms\n'
             'Pipeline access verified\n'
-            'Depth backend: ${info['mono_depth_backend'] ?? 'Ready'}';
+            'Depth backend: ${info['mono_depth_backend'] ?? 'Ready'}'
+            '${info['depth_anything_model'] != null ? '\nModel: ${info['depth_anything_model']}' : ''}';
       });
     } catch (e) {
       if (!mounted) return;
@@ -223,6 +232,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _findBackendOnWifi() async {
+    if (_findingBackend || !mounted) return;
+    setState(() {
+      _findingBackend = true;
+      _testResult = 'Searching this Wi-Fi for VisionNav…';
+      _testSuccess = false;
+    });
+    await _voice.say('Searching Wi-Fi for the VisionNav backend.');
+    try {
+      final found = await BackendAutoConnect.ensureLanBackend(
+        onProgress: (status) {
+          if (!mounted) return;
+          setState(() {
+            _testResult = status;
+            _testSuccess = false;
+          });
+        },
+      );
+      if (!mounted) return;
+      if (found == null) {
+        setState(() {
+          _testSuccess = false;
+          _testResult =
+              'No VisionNav backend found on this Wi-Fi.\n'
+              'Keep the laptop beacon/Docker running, same SSID, then try again.';
+        });
+        await _voice.say(
+          'No backend found. Check that the laptop is on the same Wi-Fi.',
+        );
+        return;
+      }
+      _urlController.text = found;
+      setState(() {
+        _environment = BackendEnvironment.development;
+        _testSuccess = true;
+        _testResult = 'Found and saved:\n$found';
+      });
+      await _voice.say('Backend found at $found');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _testSuccess = false;
+        _testResult = 'Discovery failed: $e';
+      });
+      await _voice.say('Backend discovery failed.');
+    } finally {
+      if (mounted) setState(() => _findingBackend = false);
+    }
+  }
+
   Future<void> _forceTakeoverSession() async {
     final api = HttpVisionNavApi(config: _config);
     try {
@@ -233,7 +292,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Session acquired: ${res['message'] ?? 'OK'}'),
-          backgroundColor: Colors.teal,
         ),
       );
       setState(() {});
@@ -244,7 +302,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Takeover failed: $e'),
-          backgroundColor: Colors.redAccent,
+          backgroundColor: AppTheme.danger,
         ),
       );
     } finally {
@@ -257,7 +315,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text('Generated fresh session ID: $newId'),
-        backgroundColor: Colors.teal,
       ),
     );
     setState(() {});
@@ -320,22 +377,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 12),
             if (isProd)
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.teal.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.teal.shade400),
+                  color: AppTheme.accentSoft,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.border),
                 ),
                 child: const Row(
                   children: [
-                    Icon(Icons.lock, color: Colors.tealAccent, size: 20),
+                    Icon(Icons.lock, color: AppTheme.accent, size: 20),
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'Production Mode: Insecure HTTP is blocked. Server communication must use HTTPS.',
                         style: TextStyle(
                           fontSize: 13,
-                          color: Colors.tealAccent,
+                          color: AppTheme.ink,
                         ),
                       ),
                     ),
@@ -344,17 +401,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
               )
             else
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.amber.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.amber.shade400),
+                  color: const Color(0xFFFFF7ED),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFFDBA74)),
                 ),
                 child: const Row(
                   children: [
                     Icon(
                       Icons.info_outline,
-                      color: Colors.amberAccent,
+                      color: AppTheme.warning,
                       size: 20,
                     ),
                     SizedBox(width: 8),
@@ -363,7 +420,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         'Development Mode: HTTP and LAN addresses allowed for local testing.',
                         style: TextStyle(
                           fontSize: 13,
-                          color: Colors.amberAccent,
+                          color: AppTheme.ink,
                         ),
                       ),
                     ),
@@ -448,7 +505,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 4),
             Text(
               'Active Session ID: ${_config.sessionId}',
-              style: const TextStyle(fontSize: 13, color: Colors.white70),
+              style: const TextStyle(fontSize: 13, color: AppTheme.muted),
             ),
             const SizedBox(height: 8),
             Row(
@@ -472,6 +529,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             const SizedBox(height: 24),
 
+            // Auto-find backend on the current Wi-Fi (development / LAN).
+            OutlinedButton.icon(
+              icon: _findingBackend
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.wifi_find),
+              label: Text(
+                _findingBackend
+                    ? 'Searching Wi-Fi…'
+                    : 'Find Backend on Wi-Fi',
+              ),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+              onPressed: (_findingBackend || _testingConnection)
+                  ? null
+                  : _findBackendOnWifi,
+            ),
+            const SizedBox(height: 12),
+
             // Test Connection Button
             ElevatedButton.icon(
               icon: _testingConnection
@@ -489,10 +569,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               style: ElevatedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 14),
-                backgroundColor: Colors.teal.shade700,
-                foregroundColor: Colors.white,
               ),
-              onPressed: _testingConnection ? null : _testConnection,
+              onPressed: (_testingConnection || _findingBackend)
+                  ? null
+                  : _testConnection,
             ),
             const SizedBox(height: 12),
 
@@ -501,19 +581,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: _testSuccess
-                      ? Colors.teal.withValues(alpha: 0.2)
-                      : Colors.redAccent.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(8),
+                      ? AppTheme.accentSoft
+                      : const Color(0xFFFEE4E2),
+                  borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: _testSuccess ? Colors.teal : Colors.redAccent,
+                    color: _testSuccess ? AppTheme.border : AppTheme.danger,
                   ),
                 ),
                 child: Text(
                   _testResult!,
                   style: TextStyle(
-                    color: _testSuccess
-                        ? Colors.tealAccent
-                        : Colors.redAccent.shade100,
+                    color: _testSuccess ? AppTheme.ink : AppTheme.danger,
                     fontFamily: 'monospace',
                     fontSize: 13,
                   ),

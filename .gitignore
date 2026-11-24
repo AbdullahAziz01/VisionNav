@@ -17,6 +17,15 @@ __pycache__/
 # Datasets directory
 datasets/
 
+# Evaluation media and generated run artefacts (keep CSVs/templates tracked)
+data/eval/bus_videos/*.mp4
+data/eval/bus_videos/*.mov
+data/eval/bus_videos/*.avi
+data/eval/detection/images/
+runs/bus_video_tests/
+runs/eval/*.json
+!runs/eval/.gitkeep
+
 # Environment variables
 .env
 .env.local

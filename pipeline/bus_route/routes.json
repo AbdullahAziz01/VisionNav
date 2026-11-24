@@ -584,7 +584,10 @@
       "ocr_code_aliases": [
         "FR-7",
         "FR 7",
-        "FR7"
+        "FR7",
+        "FR-07",
+        "FR 07",
+        "FR07"
       ],
       "source_title": "FR-7: PIMS - G-11",
       "source_corridor": "PIMS ↔ G-11",
@@ -908,6 +911,18 @@
           ],
           "alias_role": "recognition",
           "tts_message": "Feeder route ten toward Taxila."
+        },
+        {
+          "id": "fr_10_toward_b17",
+          "destination": "B-17",
+          "spoken_destination": "B-17",
+          "destination_aliases": [
+            "B-17",
+            "B17",
+            "B 17"
+          ],
+          "alias_role": "recognition",
+          "tts_message": "Feeder route ten toward B-17."
         }
       ]
     },

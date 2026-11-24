@@ -48,18 +48,24 @@ class AnnouncementManager {
   final Map<int, _TrackState> _tracks = {};
   final Set<_RouteAnnouncementKey> _announcedRoutes = {};
   DateTime? _lastAnnouncementAt;
+  int? _frameWidthPx;
 
   /// Feed the latest pipeline objects. Returns a phrase to speak, or null.
   ///
   /// Always updates internal state (last-seen, pruning). Only returns a phrase
   /// when [canSpeak] is true, so callers can pass `!tts.isSpeaking` and no
   /// announcement is "consumed" while the engine is busy.
+  ///
+  /// [frameWidthPx] is the detection frame width used to turn bbox centers into
+  /// left / straight / right bearings for speech.
   String? next(
     List<TrackedDetection> objects, {
     bool canSpeak = true,
     BusTrip? busTrip,
     bool nearbyOnly = false,
+    int? frameWidthPx,
   }) {
+    _frameWidthPx = frameWidthPx;
     final now = _now();
     _prune(now);
     _forgetAbsentRoutes(objects);
@@ -98,7 +104,7 @@ class AnnouncementManager {
     final candidates = objects
         .where((o) => o.estimatedDistanceM != null && o.estimatedDistanceM! > 0)
         .toList()
-      ..sort((a, b) => a.estimatedDistanceM!.compareTo(b.estimatedDistanceM!));
+      ..sort(_compareAtStop);
 
     for (final obj in candidates) {
       final d = obj.estimatedDistanceM!;
@@ -107,6 +113,23 @@ class AnnouncementManager {
       return _speakDistance(obj, now);
     }
     return null;
+  }
+
+  /// Among buses, prefer CDA green/mint and blue feeders; otherwise nearer first.
+  int _compareAtStop(TrackedDetection a, TrackedDetection b) {
+    final aBus = a.className == 'bus' || a.className == 'truck';
+    final bBus = b.className == 'bus' || b.className == 'truck';
+    if (aBus && bBus) {
+      final fleet = _fleetRank(b).compareTo(_fleetRank(a));
+      if (fleet != 0) return fleet;
+    }
+    return a.estimatedDistanceM!.compareTo(b.estimatedDistanceM!);
+  }
+
+  double _fleetRank(TrackedDetection obj) {
+    if (obj.className != 'bus' && obj.className != 'truck') return 0;
+    if (obj.fleetMatch) return 2 + obj.fleetScore;
+    return obj.fleetScore;
   }
 
   String _speakDistance(
@@ -123,7 +146,11 @@ class AnnouncementManager {
       state.urgentCount++;
     }
     _lastAnnouncementAt = now;
-    return describe(obj.className, d);
+    return describe(
+      obj.className,
+      d,
+      bearing: bearingFromBbox(obj.bboxXyxy, _frameWidthPx),
+    );
   }
 
   TrackedDetection? _nextUrgent(
@@ -167,6 +194,8 @@ class AnnouncementManager {
         final bMatches = busTrip.matches(b);
         if (aMatches != bMatches) return aMatches ? -1 : 1;
       }
+      final fleet = _fleetRank(b).compareTo(_fleetRank(a));
+      if (fleet != 0) return fleet;
       final aDistance = a.estimatedDistanceM;
       final bDistance = b.estimatedDistanceM;
       final aHasDistance = aDistance != null && aDistance > 0;
@@ -225,12 +254,22 @@ class AnnouncementManager {
     _tracks.clear();
     _announcedRoutes.clear();
     _lastAnnouncementAt = null;
+    _frameWidthPx = null;
   }
 
-  /// "Person approximately 3 meters away."
-  static String describe(String className, double distanceM) {
+  /// "Person approximately 3 meters straight ahead."
+  static String describe(
+    String className,
+    double distanceM, {
+    String? bearing,
+  }) {
     final name = _capitalize(className);
-    if (distanceM < 1.0) return '$name less than 1 meter away.';
+    final where = bearingPhrase(bearing);
+    if (distanceM < 1.0) {
+      return where == null
+          ? '$name less than 1 meter away.'
+          : '$name less than 1 meter $where.';
+    }
 
     // Round to the nearest 0.5 m; speaking "2.73 meters" is noise to a user.
     final rounded = (distanceM * 2).round() / 2;
@@ -241,7 +280,45 @@ class AnnouncementManager {
     } else {
       amount = '${rounded.toStringAsFixed(1)} meters';
     }
-    return '$name approximately $amount away.';
+    if (where == null) {
+      return '$name approximately $amount away.';
+    }
+    return '$name approximately $amount $where.';
+  }
+
+  /// Horizontal bearing from a detection box relative to the camera frame.
+  ///
+  /// Returns one of: `left`, `slightly_left`, `straight`, `slightly_right`,
+  /// `right`, or null when the box / frame width cannot be used.
+  static String? bearingFromBbox(List<double> bboxXyxy, int? frameWidthPx) {
+    if (bboxXyxy.length < 4) return null;
+    final width = frameWidthPx;
+    if (width == null || width <= 0) return null;
+    final centerX = (bboxXyxy[0] + bboxXyxy[2]) / 2.0;
+    final frac = (centerX / width).clamp(0.0, 1.0);
+    if (frac < 0.22) return 'left';
+    if (frac < 0.40) return 'slightly_left';
+    if (frac <= 0.60) return 'straight';
+    if (frac <= 0.78) return 'slightly_right';
+    return 'right';
+  }
+
+  /// Spoken fragment after the distance, e.g. "slightly to the left".
+  static String? bearingPhrase(String? bearing) {
+    switch (bearing) {
+      case 'left':
+        return 'to the left';
+      case 'slightly_left':
+        return 'slightly to the left';
+      case 'straight':
+        return 'straight ahead';
+      case 'slightly_right':
+        return 'slightly to the right';
+      case 'right':
+        return 'to the right';
+      default:
+        return null;
+    }
   }
 
   static String _capitalize(String s) =>

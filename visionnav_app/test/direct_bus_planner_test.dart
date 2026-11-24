@@ -228,6 +228,31 @@ void main() {
       );
     },
   );
+
+  test('distinguishes after-hours from unmapped geometry for PIMS', () async {
+    final planner = await DirectBusPlanner.load();
+    const origin = LatLng(33.677613, 73.000126);
+    expect(planner.serves('PIMS'), isTrue);
+    expect(planner.hasMappedRide('PIMS', origin), isTrue);
+    expect(
+      planner.journeys(
+        'PIMS',
+        origin,
+        now: DateTime.utc(2026, 11, 19, 18, 57), // 23:57 PKT
+        includeTransfers: true,
+      ),
+      isEmpty,
+    );
+    expect(
+      planner.journeys(
+        'PIMS',
+        origin,
+        now: DateTime.utc(2026, 11, 19, 7), // 12:00 PKT
+        includeTransfers: true,
+      ),
+      isNotEmpty,
+    );
+  });
   test('matches typed and spoken sector spellings to G-10 Markaz', () async {
     final planner = await DirectBusPlanner.load();
     const origin = LatLng(33.689317, 73.034402);

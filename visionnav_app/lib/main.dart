@@ -1,8 +1,10 @@
 import 'package:visionnav_app/services/saved_settings.dart';
+import 'package:visionnav_app/services/backend_auto_connect.dart';
 import 'package:visionnav_app/services/direct_bus_planner.dart';
 import 'dart:async';
 import 'package:visionnav_app/services/voice_commands.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:visionnav_app/core/theme.dart';
 import 'package:visionnav_app/screens/bus_trip_screen.dart';
 import 'package:visionnav_app/screens/destination_trip_screen.dart';
@@ -23,6 +25,21 @@ Future<void> main() async {
   } catch (_) {
     debugPrint('Could not restore saved connection settings.');
   }
+  // Development: find the laptop backend on the current Wi-Fi automatically.
+  unawaited(() async {
+    try {
+      final url = await BackendAutoConnect.ensureLanBackend(
+        onProgress: (status) => debugPrint('LAN discovery: $status'),
+      );
+      if (url != null) {
+        debugPrint('LAN backend ready at $url');
+      } else {
+        debugPrint('LAN backend not found yet; camera will retry.');
+      }
+    } catch (e) {
+      debugPrint('LAN discovery failed: $e');
+    }
+  }());
   runApp(const VisionNavApp());
 }
 
@@ -39,7 +56,7 @@ class VisionNavApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'VisionNav',
-      theme: AppTheme.darkTheme,
+      theme: AppTheme.lightTheme,
       home: MainLayout(
         enableVoice: enableVoice,
         startWithCamera: startWithCamera,
@@ -91,6 +108,11 @@ class _MainLayoutState extends State<MainLayout> {
       'scan bus': 1,
       'open visionnav': 1,
       'open vision nav': 1,
+      'open vision nav app': 1,
+      'open visionnav app': 1,
+      'open the vision nav app': 1,
+      'launch vision nav': 1,
+      'launch vision nav app': 1,
       'add location': 2,
       'open gps': 2,
       'open navigation': 2,
@@ -365,15 +387,30 @@ class _MainLayoutState extends State<MainLayout> {
               builder: (context, _) => SafeArea(
                 top: false,
                 bottom: false,
-                child: ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.mic),
-                  title: Text(_voice.status),
-                  trailing: TextButton(
-                    onPressed: () =>
-                        _voice.enabled ? _voice.stop() : _voice.start(),
-                    child: Text(
-                      _voice.enabled ? 'Pause voice' : 'Resume voice',
+                child: Material(
+                  color: AppTheme.surface,
+                  child: Container(
+                    decoration: const BoxDecoration(
+                      border: Border(
+                        top: BorderSide(color: AppTheme.border),
+                      ),
+                    ),
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(
+                        Icons.mic,
+                        color: _voice.enabled
+                            ? AppTheme.accent
+                            : AppTheme.muted,
+                      ),
+                      title: Text(_voice.status),
+                      trailing: TextButton(
+                        onPressed: () =>
+                            _voice.enabled ? _voice.stop() : _voice.start(),
+                        child: Text(
+                          _voice.enabled ? 'Pause voice' : 'Resume voice',
+                        ),
+                      ),
                     ),
                   ),
                 ),

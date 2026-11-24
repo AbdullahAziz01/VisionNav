@@ -1,0 +1,4 @@
+trial_id,participant,date,task,completed,wrong_boarding,assist_needed,time_min,sus_score,notes
+1,,,plan_and_walk_to_stand,,,,,,
+2,,,identify_correct_bus,,,,,,
+3,,,full_mini_journey,,,,,,

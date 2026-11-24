@@ -16,7 +16,7 @@ class FakeOcr:
         self.texts = texts
         self.images: list[np.ndarray] = []
 
-    def text_candidates(self, image_bgr):
+    def text_candidates(self, image_bgr, *, min_confidence=None):
         self.images.append(np.ascontiguousarray(image_bgr))
         items = [
             OcrText(
@@ -31,7 +31,7 @@ class FakeOcr:
 
 
 class FailingOcr:
-    def text_candidates(self, image_bgr):
+    def text_candidates(self, image_bgr, *, min_confidence=None):
         raise RuntimeError("ocr failed")
 
 

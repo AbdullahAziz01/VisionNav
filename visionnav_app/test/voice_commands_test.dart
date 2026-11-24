@@ -60,6 +60,19 @@ void main() {
       expect(routeVoiceKey('FR-101'), isNot(routeVoiceKey('FR-11')));
     },
   );
+
+  test('recognizes spoken yes and no variants for trip confirm', () {
+    expect(isAffirmativeCommand('yes'), isTrue);
+    expect(isAffirmativeCommand('Yes, walk to mapped stop'), isTrue);
+    expect(isAffirmativeCommand('yes to mapped to stop'), isTrue);
+    expect(isAffirmativeCommand('okay'), isTrue);
+    expect(isAffirmativeCommand('yeah start walking'), isTrue);
+    expect(isAffirmativeCommand('PIMS'), isFalse);
+    expect(isNegativeCommand('no'), isTrue);
+    expect(isNegativeCommand('nope'), isTrue);
+    expect(isNegativeCommand('cancel'), isTrue);
+    expect(isNegativeCommand('yes'), isFalse);
+  });
   test('active handler wins; removing it restores global routing', () async {
     final voice = VoiceCommands(speech: FakeSpeech(), tts: FakeTts());
     final called = <String>[];
@@ -126,17 +139,33 @@ void main() {
       await speech.errors.close();
     },
   );
-  test('recognizer error stops retry loop and exposes recovery', () async {
+  test('recognizer error keeps voice on and retries', () async {
     final speech = FakeSpeech(), tts = FakeTts();
     final voice = VoiceCommands(speech: speech, tts: tts);
     await voice.start();
-    speech.errors.add('error_network');
+    speech.listening = false;
+    speech.errors.add('error_client');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(voice.enabled, isTrue);
+    expect(voice.status, contains('retry'));
+    final stopping = voice.stop();
     await Future<void>.delayed(const Duration(milliseconds: 20));
-    expect(voice.enabled, isFalse);
-    final count = speech.starts;
-    await Future<void>.delayed(const Duration(seconds: 5));
-    expect(speech.starts, count);
-    expect(voice.status, contains('Resume voice'));
+    await stopping;
+    await speech.results.close();
+    await speech.errors.close();
+  });
+
+  test('listenForYesNo returns true on spoken yes', () async {
+    final speech = FakeSpeech(), tts = FakeTts();
+    final voice = VoiceCommands(speech: speech, tts: tts);
+    await voice.start(announce: false);
+    final pending = voice.listenForYesNo(
+      timeout: const Duration(seconds: 2),
+      settle: const Duration(milliseconds: 20),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    speech.results.add('yes walk to mapped stop');
+    expect(await pending, isTrue);
     final stopping = voice.stop();
     await Future<void>.delayed(const Duration(milliseconds: 20));
     await stopping;

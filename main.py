@@ -425,6 +425,8 @@ def object_to_dict(obj):
         ),
         "route_is_stable": obj.route_is_stable,
         "route_tts_message": obj.route_tts_message,
+        "fleet_score": round(float(getattr(obj, "fleet_score", 0.0) or 0.0), 3),
+        "fleet_match": bool(getattr(obj, "fleet_match", False)),
     }
 
 
@@ -500,6 +502,7 @@ def pipeline_status(_: Optional[str] = Depends(verify_api_key)):
         "mode": pipeline.active_mode,
         "tracking_backend": pipeline.tracker.name,
         "mono_depth_backend": pipeline.mono_depth.name,
+        "depth_anything_model": pipeline.config.depth_anything_model,
         "stereo_depth_backend": pipeline.stereo_depth.name,
         "stereo_status": pipeline.stereo_status.reason,
         "midas_active": False,

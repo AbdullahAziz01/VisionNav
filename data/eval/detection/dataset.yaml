@@ -1,0 +1,12 @@
+# Ultralytics-compatible dataset for VisionNav detection eval.
+# Paths are relative to this file's directory when passed with an absolute root.
+path: .
+train: images
+val: images
+names:
+  0: person
+  1: bicycle
+  2: car
+  3: motorcycle
+  4: bus
+  5: truck

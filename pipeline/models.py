@@ -45,6 +45,9 @@ class ObjectDistance:
     route_is_stable: bool = False
     route_tts_message: str | None = None
     route_code: str | None = None
+    # 0..1 match to Islamabad CDA green/mint or blue feeder liveries.
+    fleet_score: float = 0.0
+    fleet_match: bool = False
 
 
 @dataclass

@@ -308,6 +308,7 @@ class _NavigationScreenState extends State<NavigationScreen>
                   style: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w700,
+                    color: Colors.white,
                   ),
                 ),
               ),

@@ -8,8 +8,9 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('VisionNav Home')),
+      appBar: AppBar(title: const Text('VisionNav')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
         children: [
@@ -19,10 +20,10 @@ class HomeScreen extends StatelessWidget {
               gradient: const LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0xFF203D4B), AppTheme.surface],
+                colors: [Color(0xFFE6F7F4), Color(0xFFF4F7FA)],
               ),
               borderRadius: BorderRadius.circular(28),
-              border: Border.all(color: const Color(0xFF385764)),
+              border: Border.all(color: AppTheme.border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -34,14 +35,22 @@ class HomeScreen extends StatelessWidget {
                     color: AppTheme.accent,
                   ),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
                 Text(
-                  'Your journey,\none step at a time.',
-                  style: Theme.of(context).textTheme.headlineMedium,
+                  'VisionNav',
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    color: AppTheme.accent,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Your journey, one step at a time.',
+                  style: theme.textTheme.titleLarge,
                 ),
                 const SizedBox(height: 12),
-                const Text(
+                Text(
                   'Walking directions and bus identification, with spoken guidance.',
+                  style: theme.textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 24),
                 SizedBox(
@@ -55,15 +64,17 @@ class HomeScreen extends StatelessWidget {
               ],
             ),
           ),
-          if (onManualTrip != null)
+          if (onManualTrip != null) ...[
+            const SizedBox(height: 8),
             TextButton(
               onPressed: onManualTrip,
-              child: const Text("Choose a bus route manually"),
+              child: const Text('Choose a bus route manually'),
             ),
+          ],
           const SizedBox(height: 28),
           Text(
             'Your journey with VisionNav',
-            style: Theme.of(context).textTheme.titleMedium,
+            style: theme.textTheme.titleMedium,
           ),
           const SizedBox(height: 16),
           const _JourneyStep(
@@ -78,14 +89,14 @@ class HomeScreen extends StatelessWidget {
             number: '02',
             icon: Icons.directions_walk,
             title: 'Walk to the stand',
-            subtitle: 'Follow spoken walking directions.',
+            subtitle: 'Follow spoken walking directions to the correct kerb.',
           ),
           const SizedBox(height: 12),
           const _JourneyStep(
             number: '03',
             icon: Icons.document_scanner_outlined,
             title: 'Identify your bus',
-            subtitle: 'Scan the sign to check your route.',
+            subtitle: 'Face the approach and scan the sign to check your route.',
           ),
         ],
       ),
@@ -112,7 +123,17 @@ class _JourneyStep extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ExcludeSemantics(child: Icon(icon, color: AppTheme.accent, size: 28)),
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: AppTheme.accentSoft,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: ExcludeSemantics(
+              child: Icon(icon, color: AppTheme.accent, size: 24),
+            ),
+          ),
           const SizedBox(width: 16),
           Expanded(
             child: Column(
@@ -128,7 +149,11 @@ class _JourneyStep extends StatelessWidget {
           ExcludeSemantics(
             child: Text(
               number,
-              style: const TextStyle(color: AppTheme.accent, fontSize: 13),
+              style: const TextStyle(
+                color: AppTheme.accent,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],

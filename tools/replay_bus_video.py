@@ -101,6 +101,34 @@ def main() -> int:
 
     endpoint = args.api.rstrip("/") + "/pipeline/frame"
     session_id = args.session_id or f"video-replay-{uuid.uuid4().hex}"
+    # Force-acquire so consecutive clips do not collide on the single-session backend.
+    try:
+        acquire_body = json.dumps(
+            {
+                "session_id": session_id,
+                "force": True,
+                "device_info": f"bus-video-replay:{args.video.name}",
+            }
+        ).encode("utf-8")
+        headers = {
+            "Content-Type": "application/json",
+            "X-Session-ID": session_id,
+            "Accept": "application/json",
+        }
+        if args.api_key:
+            headers["X-API-Key"] = args.api_key
+        acquire_req = Request(
+            args.api.rstrip("/") + "/session/acquire",
+            data=acquire_body,
+            headers=headers,
+            method="POST",
+        )
+        with urlopen(acquire_req, timeout=30) as resp:
+            resp.read()
+        print(f"Session acquired (force): {session_id}")
+    except Exception as exc:
+        raise SystemExit(f"Could not acquire backend session: {exc}") from exc
+
     capture = cv2.VideoCapture(str(args.video))
     if not capture.isOpened():
         raise SystemExit(f"Could not open video: {args.video}")
@@ -111,13 +139,23 @@ def main() -> int:
     stem = args.video.stem
     csv_path = args.output / f"{stem}_{stamp}_results.csv"
     jsonl_path = args.output / f"{stem}_{stamp}_results.jsonl"
-    fields = ["frame", "video_time_seconds", "http_status", "bus_detected",
-              "route", "direction", "message", "error"]
+    fields = [
+        "frame",
+        "video_time_seconds",
+        "http_status",
+        "rtt_ms",
+        "bus_detected",
+        "route",
+        "direction",
+        "message",
+        "error",
+    ]
     sent = 0
     failed = 0
     frame_index = 0
     previous_send = 0.0
     delay = 1.0 / args.max_fps
+    rtt_samples: list[float] = []
 
     print(f"Video: {args.video}")
     print(f"Backend: {endpoint}")
@@ -147,6 +185,7 @@ def main() -> int:
                     "frame": current,
                     "video_time_seconds": round(current / fps, 3) if fps > 0 else "",
                     "http_status": "",
+                    "rtt_ms": "",
                     "bus_detected": "",
                     "route": "",
                     "direction": "",
@@ -160,20 +199,52 @@ def main() -> int:
                     result = {"error": row["error"]}
                 else:
                     try:
+                        t0 = time.perf_counter()
                         status, result = request_frame(
                             endpoint, session_id, f"frame_{current:08d}.jpg",
                             encoded.tobytes(), args.api_key, args.timeout
                         )
+                        rtt_ms = (time.perf_counter() - t0) * 1000.0
+                        row["rtt_ms"] = round(rtt_ms, 1)
+                        rtt_samples.append(rtt_ms)
                         row["http_status"] = status
                         objects = result.get("objects", [])
                         if isinstance(objects, list):
-                            buses = [obj for obj in objects if isinstance(obj, dict)
-                                     and str(obj.get("label", obj.get("class_name", ""))).lower() == "bus"]
+                            def _obj_class(obj: dict[str, Any]) -> str:
+                                return str(
+                                    obj.get("class")
+                                    or obj.get("label")
+                                    or obj.get("class_name")
+                                    or ""
+                                ).lower()
+
+                            buses = [
+                                obj
+                                for obj in objects
+                                if isinstance(obj, dict) and _obj_class(obj) == "bus"
+                            ]
                             row["bus_detected"] = bool(buses)
                             if buses:
                                 bus = buses[0]
-                                row["route"] = first_value(bus, ("route", "route_number", "bus_route", "route_code"))
-                                row["direction"] = first_value(bus, ("direction", "destination", "route_direction"))
+                                row["route"] = first_value(
+                                    bus,
+                                    (
+                                        "route_line",
+                                        "route_code",
+                                        "route",
+                                        "route_number",
+                                        "bus_route",
+                                    ),
+                                )
+                                row["direction"] = first_value(
+                                    bus,
+                                    (
+                                        "route_destination",
+                                        "route_direction",
+                                        "direction",
+                                        "destination",
+                                    ),
+                                )
                         row["message"] = first_value(result, ("message", "speech", "speech_text", "alert"))
                         if status >= 400:
                             failed += 1
@@ -198,6 +269,11 @@ def main() -> int:
         capture.release()
 
     print(f"\nReplay complete: sent {sent} sampled frames, {failed} failed.")
+    if rtt_samples:
+        ordered = sorted(rtt_samples)
+        mid = ordered[len(ordered) // 2]
+        p95 = ordered[min(len(ordered) - 1, int(0.95 * (len(ordered) - 1)))]
+        print(f"RTT ms: median={mid:.1f}, p95={p95:.1f}, n={len(ordered)}")
     print(f"CSV summary: {csv_path.resolve()}")
     print(f"Full responses: {jsonl_path.resolve()}")
     return 0 if sent and not failed else 1

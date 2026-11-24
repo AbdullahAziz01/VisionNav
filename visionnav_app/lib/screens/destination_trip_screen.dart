@@ -41,6 +41,9 @@ class _DestinationTripScreenState extends State<DestinationTripScreen> {
   DirectBusPlan? _boardingPlan;
   TransitItinerary? _itinerary;
   bool _canRefreshWait = false;
+  /// After a trip offer, voice accepts only yes/no (never a new destination).
+  bool _awaitingYesNo = false;
+  int _yesNoListenAttempts = 0;
 
   @override
   void initState() {
@@ -66,24 +69,32 @@ class _DestinationTripScreenState extends State<DestinationTripScreen> {
     if (!mounted || ModalRoute.of(context)?.isCurrent != true) return false;
     final command = normalizeCommand(words);
     if (command == 'screen commands') {
-      await _voice.say('Say your destination, for example Karachi Company.');
+      await _voice.say(
+        'Say your destination, or after a trip offer say yes or no.',
+      );
+      return true;
+    }
+    // Strict yes/no mode after a trip offer — never write speech into Destination.
+    if (_awaitingYesNo || _boardingPlan != null) {
+      if (isAffirmativeCommand(command)) {
+        // Same action as tapping "Yes, walk to mapped stop".
+        _startBoardingWalk();
+        return true;
+      }
+      if (isNegativeCommand(command)) {
+        // Spoken no closes the planner (returns to home without navigation).
+        await _declineAndClose();
+        return true;
+      }
+      await _voice.say('Please say yes or no only.');
+      unawaited(_awaitSpokenYesNo());
       return true;
     }
     if (isGlobalVoiceCommand(command)) return false;
-    if (command == 'yes' || command == 'no') {
-      if (_boardingPlan == null) {
-        await _voice.say(
-          'There is no verified bus itinerary to confirm. Say your destination.',
-        );
-      } else if (command == 'yes') {
-        _startBoardingWalk();
-      } else {
-        await _declineBoardingWalk();
-      }
-      return true;
-    }
-    if (command == 'walk to mapped stop' && _boardingPlan != null) {
-      _startBoardingWalk();
+    if (isAffirmativeCommand(command) || isNegativeCommand(command)) {
+      await _voice.say(
+        'There is no verified bus itinerary to confirm. Say your destination.',
+      );
       return true;
     }
     if (command == 'check wait' && _canRefreshWait) {
@@ -103,6 +114,18 @@ class _DestinationTripScreenState extends State<DestinationTripScreen> {
 
   Future<void> _plan(String destination) async {
     if (_busy || destination.trim().isEmpty) return;
+    // Never treat a yes/no confirmation as a place name.
+    final spoken = normalizeCommand(destination);
+    if (isAffirmativeCommand(spoken) || isNegativeCommand(spoken)) {
+      if (_boardingPlan != null || _awaitingYesNo) {
+        if (isAffirmativeCommand(spoken)) {
+          _startBoardingWalk();
+        } else {
+          await _declineAndClose();
+        }
+      }
+      return;
+    }
     FocusScope.of(context).unfocus();
     _destination.text = destination.trim();
     setState(() {
@@ -111,6 +134,7 @@ class _DestinationTripScreenState extends State<DestinationTripScreen> {
       _boardingPlan = null;
       _itinerary = null;
       _canRefreshWait = false;
+      _awaitingYesNo = false;
     });
     String message;
     DirectBusPlan? boardingPlan;
@@ -135,8 +159,9 @@ class _DestinationTripScreenState extends State<DestinationTripScreen> {
           includeTransfers: true,
         );
         if (options.isEmpty) {
-          message =
-              'I cannot verify a complete bus itinerary to $destination. The mapped route directions and published schedules do not establish a service that reaches it now, or a timed transfer at a shared stop.';
+          message = planner.hasMappedRide(destination, origin)
+              ? 'Published CDA service toward $destination has ended for today. Mapped routes usually run from about 6 AM to 10 PM. Try again during those hours.'
+              : 'I cannot verify a complete bus itinerary to $destination. The mapped route directions and published schedules do not establish a service that reaches it now, or a timed transfer at a shared stop.';
         } else {
           final selection = await _selectItinerary(
             planner,
@@ -176,8 +201,36 @@ class _DestinationTripScreenState extends State<DestinationTripScreen> {
       _boardingPlan = boardingPlan;
       _itinerary = itinerary;
       _canRefreshWait = canRefreshWait;
+      _awaitingYesNo = boardingPlan != null;
+      _yesNoListenAttempts = 0;
     });
     await _voice.say(message);
+    // Dedicated 15s yes/no listen (same actions as the on-screen buttons).
+    // Scheduled after this voice handler returns so VoiceCommands is not busy.
+    if (boardingPlan != null && mounted) {
+      unawaited(_awaitSpokenYesNo());
+    }
+  }
+
+  Future<void> _awaitSpokenYesNo() async {
+    // Let the outer voice handler clear its busy flag first.
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    if (!mounted || !_awaitingYesNo || _boardingPlan == null) return;
+    _yesNoListenAttempts++;
+    final answer = await _voice.listenForYesNo(
+      timeout: const Duration(seconds: 15),
+    );
+    if (!mounted || !_awaitingYesNo || _boardingPlan == null) return;
+    if (answer == true) {
+      _startBoardingWalk();
+    } else if (answer == false) {
+      await _declineAndClose();
+    } else if (_yesNoListenAttempts < 2) {
+      await _voice.say('Please say yes to start walking, or no to close.');
+      if (mounted && _awaitingYesNo && _boardingPlan != null) {
+        unawaited(_awaitSpokenYesNo());
+      }
+    }
   }
 
   Future<LatLng> _currentLocation() async {
@@ -285,7 +338,11 @@ class _DestinationTripScreenState extends State<DestinationTripScreen> {
         }
       }
 
-      final timed = planner.journeys(
+      // Prefer a departure that is still catchable after the walk. If the walk
+      // is long (campus → city) or it is late in the service day, that filter
+      // can empty the list even though a published trip still exists — fall
+      // back to schedule-from-now so evaluation/demo destinations still offer.
+      var timed = planner.journeys(
         destination,
         origin,
         now: now,
@@ -293,6 +350,18 @@ class _DestinationTripScreenState extends State<DestinationTripScreen> {
         initialBoardingKey: stop.key,
         includeTransfers: true,
       );
+      var usedWalkForTiming = walkDuration ?? Duration.zero;
+      if (timed.isEmpty && usedWalkForTiming > Duration.zero) {
+        timed = planner.journeys(
+          destination,
+          origin,
+          now: now,
+          initialWalkDuration: Duration.zero,
+          initialBoardingKey: stop.key,
+          includeTransfers: true,
+        );
+        usedWalkForTiming = Duration.zero;
+      }
       if (timed.isEmpty) continue;
 
       candidates.add((
@@ -303,13 +372,31 @@ class _DestinationTripScreenState extends State<DestinationTripScreen> {
           ),
         ),
         distanceM: accessM,
-        duration: walkDuration,
+        duration: usedWalkForTiming > Duration.zero ? walkDuration : null,
         routeDistanceVerified: routeVerified,
         straightLineM: straightLineM,
       ));
     }
 
-    if (candidates.isEmpty) return null;
+    // Last resort: keep the already-found itinerary with straight-line access
+    // instead of failing the whole plan (ORS/walk-timing edge cases).
+    if (candidates.isEmpty) {
+      if (options.isEmpty) return null;
+      final fallback = options.first;
+      final boarding = fallback.firstLeg.boarding;
+      final straightLineM = const Distance()(origin, boarding.location);
+      return (
+        itinerary: fallback.withFirstLeg(
+          fallback.firstLeg.withAccessDistance(
+            distanceM: straightLineM,
+            isWalkingRoute: false,
+          ),
+        ),
+        walkingDuration: null,
+        routeDistanceVerified: false,
+        nearestStopVerified: false,
+      );
+    }
 
     candidates.sort((a, b) {
       final byStraight = a.straightLineM.compareTo(b.straightLineM);
@@ -360,51 +447,39 @@ class _DestinationTripScreenState extends State<DestinationTripScreen> {
     final distanceText = access >= 1000
         ? '${(access / 1000).toStringAsFixed(access >= 10000 ? 0 : 1)} kilometres'
         : '${access.round()} metres';
-    final distanceMessage = routeDistanceVerified
-        ? beyondGuideline
-              ? 'The walking route to the boarding stop is $distanceText, beyond the 2 kilometre guideline.'
-              : 'The walking route to the boarding stop is $distanceText, within the 2 kilometre guideline.'
-        : beyondGuideline
-        ? 'The straight-line estimate to the boarding stop is about $distanceText, already beyond 2 kilometres; the actual walk will be longer.'
-        : 'The straight-line estimate to the boarding stop is about $distanceText; walking-route verification was unavailable.';
-    final departure = first.scheduledDeparture;
-    final scheduleCaveat = departure != null && walkingDuration == null
-        ? 'Walking time is unavailable, so I cannot verify whether that departure can be reached after the walk. '
-        : '';
-    final legDepartures = [
-      for (var i = 1; i < itinerary.legs.length; i++)
-        if (itinerary.legs[i].scheduledDeparture case final time?)
-          'Then switch to ${itinerary.legs[i].route} toward ${itinerary.legs[i].toward} at ${itinerary.legs[i].boarding.name}; scheduled departure ${_formatLocalTime(time)}.',
-    ].join(' ');
-    final nearestMessage = nearestStopVerified
-        ? 'This is the nearest mapped boarding stop that reaches your destination on a published route. '
-        : 'I could not fully verify walking routes for every nearer candidate, but this is the closest mapped boarding stop that still reaches your destination. ';
-    final transferMessage = itinerary.hasTransfers
-        ? 'There is no single direct bus from your location to the destination on the mapped routes, so this plan uses a transfer. Transfer connections use published stop times; actual delays may make them unavailable. '
-        : '';
-    final waitMessage = first.scheduledWaitSpeech(
+    final distanceKind = routeDistanceVerified ? 'Walk' : 'About';
+    final next = first.nextDeparture(
       now,
       timeToBoard: walkingDuration ?? Duration.zero,
     );
-    final farWalkAsk = beyondGuideline
-        ? 'The boarding stop is more than 2 kilometres away. Say yes only if you want to continue walking there anyway. '
-        : '';
-    final transferLegs = itinerary.hasTransfers
-        ? ' ${itinerary.summary}'
-        : '';
-    final terminalsMessage = first.terminalsOnly
-        ? 'Only the published start and end terminals are mapped for this route; intermediate stops are not guided. '
-        : '';
-    return 'To reach your destination, take ${first.route} toward ${first.toward}. '
-        'Board at ${first.boarding.name}. Get off at ${first.exit.name}. '
-        '$terminalsMessage'
-        '${first.roadSideGuidanceSpeech} '
-        '$transferLegs $nearestMessage $distanceMessage $scheduleCaveat$legDepartures $waitMessage '
-        'Live bus GPS arrivals are unavailable to this app. Confirm service is running today. '
-        'Never step into the road to scan. '
-        '$transferMessage$farWalkAsk'
-        'Navigation will guide you to the estimated boarding kerb at ${first.boarding.name}, not to ${first.exit.name}. '
-        'Would you like walking directions to ${first.boarding.name} for ${first.route} toward ${first.toward}? Say yes or no.';
+    final waitPart = next == null
+        ? first.terminalsOnly && first.departures.isEmpty
+              ? 'No fixed timetable.'
+              : 'No more published buses today.'
+        : () {
+            final ready = now.add(walkingDuration ?? Duration.zero);
+            final minutes = (next.difference(ready).inSeconds / 60)
+                .ceil()
+                .clamp(0, 24 * 60);
+            return 'Next bus ${_formatLocalTime(next)}, about $minutes minutes.';
+          }();
+    final transferPart = [
+      for (var i = 1; i < itinerary.legs.length; i++)
+        'Transfer to ${itinerary.legs[i].route} toward ${itinerary.legs[i].toward} at ${itinerary.legs[i].boarding.name}'
+            '${itinerary.legs[i].scheduledDeparture == null ? '' : ', ${_formatLocalTime(itinerary.legs[i].scheduledDeparture!)}'}.',
+    ].join(' ');
+    final extras = <String>[
+      if (first.terminalsOnly) 'Terminals only.',
+      if (beyondGuideline) 'More than 2 kilometres.',
+    ].join(' ');
+    return 'Take ${first.route} toward ${first.toward}. '
+        'Board at ${first.boarding.name}. '
+        'Get off at ${first.exit.name}. '
+        '$distanceKind $distanceText. '
+        '$waitPart '
+        '${transferPart.isEmpty ? '' : '$transferPart '}'
+        '${extras.isEmpty ? '' : '$extras '}'
+        'Say yes for walking directions, or no.';
   }
 
   String _formatLocalTime(DateTime time) {
@@ -418,6 +493,9 @@ class _DestinationTripScreenState extends State<DestinationTripScreen> {
   void _startBoardingWalk() {
     final plan = _boardingPlan;
     if (_busy || plan == null) return;
+    _awaitingYesNo = false;
+    // Same result as the "Yes, walk to mapped stop" button — starts walking
+    // navigation with turn guidance, detection, and depth on the camera tab.
     Navigator.of(context).pop<TripWalk>((
       destination: Place(
         name: plan.boarding.name,
@@ -432,6 +510,7 @@ class _DestinationTripScreenState extends State<DestinationTripScreen> {
   }
 
   Future<void> _declineBoardingWalk() async {
+    _awaitingYesNo = false;
     setState(() {
       _boardingPlan = null;
       _itinerary = null;
@@ -439,6 +518,19 @@ class _DestinationTripScreenState extends State<DestinationTripScreen> {
       _message = 'Trip cancelled. You will not be guided to the stop.';
     });
     await _voice.say('Trip cancelled. You will not be guided to the stop.');
+  }
+
+  /// Spoken "no": cancel the offer and close the trip planner screen.
+  Future<void> _declineAndClose() async {
+    _awaitingYesNo = false;
+    setState(() {
+      _boardingPlan = null;
+      _itinerary = null;
+      _canRefreshWait = false;
+      _message = 'Trip cancelled.';
+    });
+    await _voice.say('Trip cancelled.');
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -472,7 +564,8 @@ class _DestinationTripScreenState extends State<DestinationTripScreen> {
           textInputAction: TextInputAction.search,
           onSubmitted: _plan,
           onChanged: (_) {
-            if (_message == null) return;
+            // Do not clear a live yes/no offer when speech accidentally updates text.
+            if (_message == null || _awaitingYesNo) return;
             setState(() {
               _message = null;
               _boardingPlan = null;

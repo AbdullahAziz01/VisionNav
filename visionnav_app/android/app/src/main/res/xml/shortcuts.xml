@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Lets Google Assistant / App Actions map spoken "open …" phrases to the app. -->
+    <capability android:name="actions.intent.OPEN_APP_FEATURE">
+        <intent>
+            <url-template android:value="visionnav://open{?feature}" />
+            <parameter
+                android:name="feature"
+                android:key="feature" />
+        </intent>
+    </capability>
+
+    <shortcut
+        android:shortcutId="open_vision_nav"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_open_short"
+        android:shortcutLongLabel="@string/shortcut_open_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.visionnav.visionnav_app"
+            android:targetClass="com.visionnav.visionnav_app.MainActivity"
+            android:data="visionnav://open?feature=app" />
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+            <parameter-binding
+                android:key="feature"
+                android:value="app" />
+            <parameter-binding
+                android:key="feature"
+                android:value="Vision Nav" />
+            <parameter-binding
+                android:key="feature"
+                android:value="Vision Nav app" />
+        </capability-binding>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="open_live_vision"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_open_camera_short"
+        android:shortcutLongLabel="@string/shortcut_open_camera_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.visionnav.visionnav_app"
+            android:targetClass="com.visionnav.visionnav_app.MainActivity"
+            android:data="visionnav://open?feature=camera" />
+        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
+            <parameter-binding
+                android:key="feature"
+                android:value="camera" />
+            <parameter-binding
+                android:key="feature"
+                android:value="Live Vision" />
+        </capability-binding>
+    </shortcut>
+</shortcuts>

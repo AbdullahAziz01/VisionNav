@@ -449,6 +449,12 @@ class DirectBusPlanner {
         );
   }
 
+  /// True when a mapped ride to [destination] exists ignoring clock time.
+  /// Used to distinguish "after last bus" from "no usable itinerary geometry".
+  bool hasMappedRide(String destination, LatLng origin) {
+    return journeys(destination, origin).isNotEmpty;
+  }
+
   /// Plans direct routes, and optionally searches up to three transfers at
   /// shared mapped stops with aligned timetable data.
   List<TransitItinerary> journeys(

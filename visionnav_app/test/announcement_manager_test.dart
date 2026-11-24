@@ -3,11 +3,17 @@ import 'package:visionnav_app/services/announcement_manager.dart';
 import 'package:visionnav_app/services/bus_trip.dart';
 import 'package:visionnav_app/services/pipeline_models.dart';
 
-TrackedDetection det(int id, String cls, double? d) => TrackedDetection(
+TrackedDetection det(
+  int id,
+  String cls,
+  double? d, {
+  List<double> bbox = const [0, 0, 10, 10],
+}) =>
+    TrackedDetection(
       trackId: id,
       className: cls,
       confidence: 0.9,
-      bboxXyxy: const [0, 0, 10, 10],
+      bboxXyxy: bbox,
       estimatedDistanceM: d,
       distanceLabel: '',
     );
@@ -40,6 +46,44 @@ void main() {
       expect(AnnouncementManager.describe('person', 0.6),
           'Person less than 1 meter away.');
     });
+
+    test('includes left / straight / right bearings', () {
+      expect(
+        AnnouncementManager.describe('person', 5.0, bearing: 'straight'),
+        'Person approximately 5 meters straight ahead.',
+      );
+      expect(
+        AnnouncementManager.describe('person', 5.0, bearing: 'slightly_left'),
+        'Person approximately 5 meters slightly to the left.',
+      );
+      expect(
+        AnnouncementManager.describe('car', 0.8, bearing: 'right'),
+        'Car less than 1 meter to the right.',
+      );
+    });
+
+    test('bearingFromBbox maps box centers across the frame', () {
+      expect(
+        AnnouncementManager.bearingFromBbox(const [0, 0, 40, 40], 200),
+        'left',
+      );
+      expect(
+        AnnouncementManager.bearingFromBbox(const [50, 0, 90, 40], 200),
+        'slightly_left',
+      );
+      expect(
+        AnnouncementManager.bearingFromBbox(const [80, 0, 120, 40], 200),
+        'straight',
+      );
+      expect(
+        AnnouncementManager.bearingFromBbox(const [120, 0, 160, 40], 200),
+        'slightly_right',
+      );
+      expect(
+        AnnouncementManager.bearingFromBbox(const [170, 0, 200, 40], 200),
+        'right',
+      );
+    });
   });
 
   test('announces a new track once, then stays silent on repeat frames', () {
@@ -57,6 +101,14 @@ void main() {
     tick(const Duration(seconds: 3)); // cooldown over, moved 1.5 m
     expect(m.next([det(1, 'person', 2.5)]),
         'Person approximately 2.5 meters away.');
+  });
+
+  test('speaks bearing when frame width is known', () {
+    final phrase = m.next(
+      [det(1, 'person', 5.0, bbox: const [90, 10, 110, 80])],
+      frameWidthPx: 200,
+    );
+    expect(phrase, 'Person approximately 5 meters straight ahead.');
   });
 
   test('speaks the nearest qualifying object first', () {
@@ -447,6 +499,70 @@ void main() {
     expect(
       m.next([det(1, 'person', 3.0), greenBus()]),
       'Green Line toward Barakahu.',
+    );
+  });
+
+  test('prefers CDA fleet-looking bus route over a nearer non-fleet bus', () {
+    final other = TrackedDetection(
+      trackId: 11,
+      className: 'bus',
+      confidence: 0.9,
+      bboxXyxy: const [0, 0, 10, 10],
+      estimatedDistanceM: 5,
+      distanceLabel: '',
+      routeLine: 'Orange Line',
+      routeDestination: 'N-5',
+      routeDirection: 'toward_n5',
+      routeConfidence: 1,
+      routeIsStable: true,
+      routeTtsMessage: 'Orange Line toward N-5.',
+      fleetScore: 0.05,
+      fleetMatch: false,
+    );
+    final fleet = TrackedDetection(
+      trackId: 12,
+      className: 'bus',
+      confidence: 0.9,
+      bboxXyxy: const [20, 0, 40, 10],
+      estimatedDistanceM: 9,
+      distanceLabel: '',
+      routeLine: 'FR-7',
+      routeCode: 'FR-7',
+      routeDestination: 'PIMS',
+      routeDirection: 'toward_pims',
+      routeConfidence: 1,
+      routeIsStable: true,
+      routeTtsMessage: 'Feeder route seven toward PIMS.',
+      fleetScore: 0.7,
+      fleetMatch: true,
+    );
+    expect(m.next([other, fleet]), 'Feeder route seven toward PIMS.');
+  });
+
+  test('among buses, distance speech prefers fleet livery first', () {
+    final other = TrackedDetection(
+      trackId: 21,
+      className: 'bus',
+      confidence: 0.9,
+      bboxXyxy: const [0, 0, 10, 10],
+      estimatedDistanceM: 6,
+      distanceLabel: '',
+      fleetScore: 0.02,
+      fleetMatch: false,
+    );
+    final fleet = TrackedDetection(
+      trackId: 22,
+      className: 'bus',
+      confidence: 0.9,
+      bboxXyxy: const [50, 0, 90, 40],
+      estimatedDistanceM: 8,
+      distanceLabel: '',
+      fleetScore: 0.65,
+      fleetMatch: true,
+    );
+    expect(
+      m.next([other, fleet], frameWidthPx: 200),
+      'Bus approximately 8 meters slightly to the left.',
     );
   });
 }
